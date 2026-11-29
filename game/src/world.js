@@ -17,11 +17,9 @@ export const EVENT_BREAK = 1;
 export const EVENT_TEST_DONE = 2;
 export const EVENT_GOAL = 4;
 
-/**
- * A test in progress: which kind, how long it has run, and the parts count
- * snapshot taken when it started, so the result can be counted when the
- * motion settles.
- */
+// A test in progress: which kind, how long it has run, and the parts-count
+// snapshot taken when it started, so the result can be counted when the
+// motion settles.
 function emptyTest() {
   return { kind: null, time: 0, settleTime: 0, before: 0, counted: false };
 }
@@ -98,7 +96,7 @@ export function createWorld(seed) {
     recount();
   }
 
-  /** The parts that are still in the world, alive and not lost in the pit. */
+  // The parts still in the world, alive and not lost in the pit.
   function liveParts() {
     return parts.list.filter((p) => p.alive && p.kind !== KIND_WRECKING);
   }
@@ -132,7 +130,8 @@ export function createWorld(seed) {
     return c !== null && c.y > FIELD.groundY + 30;
   }
 
-  /** A part is down when it is lost in the pit or shattered (at least half of its constraints broken). */
+  // A part is down when it is lost in the pit or shattered (at least half of
+  // its constraints broken).
   function partDown(part) {
     if (partLost(part)) return true;
     const cons = part.constraints || [];
@@ -210,7 +209,7 @@ export function createWorld(seed) {
     state.test = emptyTest();
   }
 
-  /** Is the whole scene nearly still? Used to end a test once it settles. */
+  // Is the whole scene nearly still? Used to end a test once it settles.
   function isSettled() {
     let fastest = 0;
     for (const p of physics.points) {
@@ -229,7 +228,7 @@ export function createWorld(seed) {
   }
 
   function fireBlast(x, y) {
-    physics.explode(x, y, BLAST.radius, BLAST.power, BLAST.breakRadius, (c) => {
+    physics.explode(x, y, BLAST.radius, BLAST.power, BLAST.breakRadius, () => {
       state.lastBreaks += 1;
     });
     state.flash = 1;
@@ -274,9 +273,9 @@ export function createWorld(seed) {
       bp.oy = y;
     }
     // Rim points: a circle around the ball centre, at the disc's own
-    // radius (DISC.ballRadius, 20) — NOT the wrecking ballRadius (26):
-    // placing them at 26 inflates the disc past its spoke rest length,
-    // and the solver's snap-back is what used to launch the ball.
+    // radius — NOT the wrecking ballRadius (26): placing them at 26
+    // inflates the disc past its spoke rest length, and the solver's
+    // snap-back is what used to launch the ball.
     const r = w.ballPart.radius;
     for (let i = 0; i < 8; i += 1) {
       const p = physics.points[w.points[chainCount + 1 + i]];
@@ -378,8 +377,12 @@ export function createWorld(seed) {
       return events;
     }
     // Sleep is off while a test runs, so the quake, the blast and the
-    // wrecking ball can actually move things.
-    physics.setSleepOn(!state.test.kind && !physics.isQuaking());
+    // wrecking ball can actually move things — and off while a cart is
+    // alive, because sleep zeroes a slow cart's velocity every substep
+    // faster than its motor can rebuild it, so the cart stalls dead
+    // at the first bump instead of driving over it.
+    const hasCart = parts.list.some((part) => part.alive && part.kind === KIND_CART);
+    physics.setSleepOn(!state.test.kind && !physics.isQuaking() && !hasCart);
     // The cart drives itself: a steady rightward push on its wheels and
     // chassis, up to a top speed, so it can climb out of a dip and cross a
     // bridge instead of rocking in a valley.
@@ -402,12 +405,16 @@ export function createWorld(seed) {
         }
       }
     }
-    const snapped = physics.step(dt, (c) => {
+    // The break callback only counts; dust is spawned from the snapped
+    // list below, where the constraint endpoints are known.
+    const snapped = physics.step(dt, () => {
       state.lastBreaks += 1;
+    });
+    for (const c of snapped) {
       const a = physics.points[c.a];
       const b = physics.points[c.b];
       if (a && b) spawnDust((a.x + b.x) / 2, (a.y + b.y) / 2, 3);
-    });
+    }
     if (snapped.length > 0) events |= EVENT_BREAK;
     // A hard impact kicks up dust: a fast point hitting the ground.
     for (const p of physics.points) {

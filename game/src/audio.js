@@ -1,7 +1,8 @@
 // Sound, generated with WebAudio only: no audio files. A thud on a hard
-// impact, a crack when a beam snaps, a boom on an explosion, and a soft tick
-// when a tool is picked. Everything is guarded: no AudioContext exists until
-// the first pointer interaction, and any failure just stays silent.
+// impact, a crack when a beam snaps, a boom on an explosion, and a soft
+// tick when a tool is picked. Everything is guarded: no AudioContext
+// exists until the first pointer interaction, and any failure just stays
+// silent.
 export function createAudio() {
   let ctx = null;
   let master = null;
@@ -68,7 +69,7 @@ export function createAudio() {
   }
 
   return {
-    /** Call from a pointer/key handler: the first gesture unlocks audio. */
+    // Call from a pointer/key handler: the first gesture unlocks audio.
     unlock() {
       ensure();
     },

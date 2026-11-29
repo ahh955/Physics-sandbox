@@ -1,9 +1,9 @@
 // The screenshot scenes behind ?shot=collapse|bridge|wrecking|explosion.
-// Each one builds a real scene with the game's own parts, plays the physics
-// forward a fixed number of steps, and leaves the world mid-action — so the
-// frame is what the game really looks like, and the same seed always gives
-// the same frame. No autopilot, no mock: the parts, the tests and the steps
-// are the same ones a player uses.
+// Each one builds a real scene with the game's own parts, plays the
+// physics forward a fixed number of steps, and leaves the world mid-action
+// — so the frame is what the game really looks like, and the same seed
+// always gives the same frame. No autopilot, no mock: the parts, the tests
+// and the steps are the same ones a player uses.
 import { FIELD, GAP, STEP } from './config.js';
 import { SCREEN_PLAY } from './render.js';
 import { addBall, addBeam, addBlock, addCart, addDisc } from './parts.js';
@@ -13,7 +13,7 @@ function stepMany(world, seconds) {
   for (let i = 0; i < steps; i += 1) world.step(STEP);
 }
 
-/** A tower of blocks and beams on the left platform, braced with diagonals. */
+// A tower of blocks and beams on a platform, braced with diagonals.
 function buildTower(world, baseX) {
   const { physics, parts } = world;
   const gy = FIELD.groundY;
@@ -29,14 +29,12 @@ function buildTower(world, baseX) {
   addBeam(physics, parts, baseX - 28, gy - 162, baseX + 88, gy - 162);
 }
 
-/**
- * A tower for the collapse shot: the blocks do NOT share corners (snap:
- * false), so they are separate pieces held together only by the diagonal
- * beams. When the blast breaks the beams, the blocks fall apart as
- * individual pieces instead of stretching into one grey sheet. One
- * diagonal per row (alternating) keeps the frame readable instead of a
- * thicket of sticks.
- */
+// A tower for the collapse shot: the blocks do NOT share corners
+// (snap: false), so they are separate pieces held together only by the
+// diagonal beams. When the blast breaks the beams, the blocks fall apart
+// as individual pieces instead of stretching into one grey sheet. One
+// diagonal per row (alternating) keeps the frame readable instead of a
+// thicket of sticks.
 function buildCollapseTower(world, baseX) {
   const { physics, parts } = world;
   const gy = FIELD.groundY;
@@ -56,23 +54,32 @@ function buildCollapseTower(world, baseX) {
   // dominates the shot.
 }
 
-/** A beam bridge across the gap, anchored on both edges. */
+// A beam bridge across the gap, anchored on both edges.
 function buildBridge(world) {
   const { physics, parts } = world;
   const gy = FIELD.groundY;
-  // Deck: three beams end to end across the gap.
-  addBeam(physics, parts, GAP.x0 - 30, gy - 8, GAP.x0 + 60, gy - 8);
-  addBeam(physics, parts, GAP.x0 + 55, gy - 8, GAP.x0 + 110, gy - 8);
-  addBeam(physics, parts, GAP.x0 + 105, gy - 8, GAP.x1 + 30, gy - 8);
-  // Braces underneath, forming triangles.
-  addBeam(physics, parts, GAP.x0 - 30, gy - 8, GAP.x0 + 55, gy - 8);
-  addBeam(physics, parts, GAP.x0 + 60, gy - 8, GAP.x0 + 110, gy - 8);
-  addBeam(physics, parts, GAP.x0 + 110, gy - 8, GAP.x1 + 30, gy - 8);
-  // Posts on each side holding the deck.
-  addBeam(physics, parts, GAP.x0 - 30, gy - 8, GAP.x0 - 30, gy - 90);
-  addBeam(physics, parts, GAP.x1 + 30, gy - 8, GAP.x1 + 30, gy - 90);
-  addBeam(physics, parts, GAP.x0 - 30, gy - 90, GAP.x0 + 60, gy - 8);
-  addBeam(physics, parts, GAP.x1 + 30, gy - 90, GAP.x0 + 110, gy - 8);
+  // Deck: four short beams end to end across the gap (short spans sag
+  // far less than three long ones), doubled underneath for stiffness.
+  // No over-deck truss: posts and diagonals rising above the deck
+  // stand in the cart's path (a wheel rim catches the left post and
+  // the cart stalls dead 50px short of the deck). The deck is held
+  // from below instead, by piers to the pit floor under each joint.
+  const joints = [GAP.x0 - 30, GAP.x0 + 25, GAP.x0 + 80, GAP.x0 + 135, GAP.x1 + 30];
+  for (let pass = 0; pass < 2; pass += 1) {
+    for (let i = 0; i < joints.length - 1; i += 1) {
+      addBeam(physics, parts, joints[i], gy, joints[i + 1], gy);
+    }
+  }
+  // Piers to the pit floor under each interior joint, plus diagonals
+  // from each pier foot to the neighbouring deck joints: an under-deck
+  // truss. Plain vertical piers buckle sideways under the cart and let
+  // the deck droop 90px into the pit; the diagonals triangulate them
+  // so the deck stays at ground level while the cart crosses.
+  for (let i = 1; i < joints.length - 1; i += 1) {
+    addBeam(physics, parts, joints[i], gy, joints[i], GAP.floorY);
+    addBeam(physics, parts, joints[i], GAP.floorY, joints[i - 1], gy);
+    addBeam(physics, parts, joints[i], GAP.floorY, joints[i + 1], gy);
+  }
 }
 
 function settle(world, seconds) {
@@ -133,8 +140,8 @@ export function stageShot(name, world) {
     addBall(physics, parts, 300, 320);
     settle(world, 0.6);
     world.fireBlast(330, FIELD.groundY - 90);
-    // Captured right as the blast goes off (0.08s): the flash is up, debris
-    // is bursting out, and the tower is just starting to come apart.
+    // Captured right as the blast goes off (0.08s): the flash is up,
+    // debris is bursting out, and the tower is just starting to come apart.
     stepMany(world, 0.08);
     world.state.message = 'Boom!';
     world.state.messageTime = 99;

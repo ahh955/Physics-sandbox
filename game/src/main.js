@@ -18,7 +18,8 @@ import { stageShot } from './shots.js';
 import { addBall, addBeam, addBlock, addCart, addDisc, addRope } from './parts.js';
 import { removePartFromWorld } from './parts.js';
 
-/** The longest frame the loop catches up on; a longer stall (a hidden tab) is dropped, not replayed. */
+// The longest frame the loop catches up on; a longer stall (a hidden tab)
+// is dropped, not replayed.
 const MAX_FRAME = 0.25;
 
 const params = new URLSearchParams(window.location.search);
@@ -61,7 +62,7 @@ function runGame() {
     announce('Playing. Build with the mouse, test with the wrecking ball, quake or blast.');
   }
 
-  /** What a click or drag does with the current tool. */
+  // What a click or drag does with the current tool.
   function useToolAt(x, y, drag) {
     const tool = input.tool();
     const { physics, parts } = world;
@@ -99,7 +100,7 @@ function runGame() {
     world.recount();
   }
 
-  /** The nearest live part whose centre is close to (x, y). */
+  // The nearest live part whose centre is close to (x, y).
   function pickPart(x, y) {
     let best = null;
     let bestD = 40 * 40;

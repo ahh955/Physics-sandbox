@@ -1,7 +1,7 @@
-// Part types: beam, block, wheel, ball, rope, cart. Each part is a small
-// group of physics points, constraints and circles, plus the numbers the
-// renderer needs to draw it. Parts are the unit the player places, erases
-// and scores: every part has an id, a kind, and a list of its points.
+// Part types: beam, block, wheel, ball, rope, cart, wrecking ball. Each
+// part is a small group of physics points, constraints and circles, plus
+// the numbers the renderer needs to draw it. Parts are the unit the player
+// places, erases and scores: every part has an id, a kind, and its points.
 import {
   BEAM, BLOCK, CART, DISC, ROPE, WRECKING,
 } from './config.js';
@@ -15,11 +15,9 @@ export const KIND_ROPE = 'rope';
 export const KIND_CART = 'cart';
 export const KIND_WRECKING = 'wrecking';
 
-/**
- * Snap a position to an existing point when it is close, so beams and ropes
- * join onto structures instead of floating beside them. Returns the point
- * index, or -1 when nothing is near.
- */
+// Snap a position onto an existing point when one is close, so beams and
+// ropes join onto structures instead of floating beside them. Returns the
+// point index, or -1 when nothing is near.
 export function snapPoint(physics, x, y, maxDist) {
   let best = -1;
   let bestD = maxDist * maxDist;
@@ -37,7 +35,7 @@ export function snapPoint(physics, x, y, maxDist) {
   return best;
 }
 
-function newPart(parts, kind, pointIds, extra) {
+function registerPart(parts, kind, pointIds, extra) {
   const part = {
     id: parts.nextId,
     kind,
@@ -50,7 +48,8 @@ function newPart(parts, kind, pointIds, extra) {
   return part;
 }
 
-/** A beam: two points joined by one breakable constraint. */
+// A beam: two points joined by one breakable constraint. The ends snap onto
+// nearby points so a beam joins the structure it touches.
 export function addBeam(physics, parts, x0, y0, x1, y1) {
   const len = Math.hypot(x1 - x0, y1 - y0);
   if (len < BEAM.minLength) return null;
@@ -58,25 +57,24 @@ export function addBeam(physics, parts, x0, y0, x1, y1) {
   const t = clamped / len;
   const ex = x0 + (x1 - x0) * t;
   const ey = y0 + (y1 - y0) * t;
-  let a = snapPoint(physics, x0, y0, 14);
-  let b = snapPoint(physics, ex, ey, 14);
   // Snap both ends before creating anything, so the second end never snaps
   // onto the point the first end just created.
+  const a = snapPoint(physics, x0, y0, 14);
+  const b = snapPoint(physics, ex, ey, 14);
   if (a >= 0 && a === b) return null;
-  if (a < 0) a = physics.addPoint(makePoint(x0, y0, 1, parts.nextId, 4));
-  if (b < 0) b = physics.addPoint(makePoint(ex, ey, 1, parts.nextId, 4));
-  if (a === b) return null;
-  const c = physics.addConstraint(makeConstraint(a, b, clamped, 0.9, BEAM.breakStrain));
+  const ai = a >= 0 ? a : physics.addPoint(makePoint(x0, y0, 1, parts.nextId, 4));
+  const bi = b >= 0 ? b : physics.addPoint(makePoint(ex, ey, 1, parts.nextId, 4));
+  if (ai === bi) return null;
+  const c = physics.addConstraint(makeConstraint(ai, bi, clamped, 0.9, BEAM.breakStrain));
   physics.constraints[c].part = parts.nextId;
-  // Beams are solid: points and circles collide with the whole segment,
-  // not just its endpoints, so things can rest on a beam.
+  // Beams are solid: points and circles collide with the whole segment, not
+  // just its endpoints, so things can rest on a beam.
   physics.constraints[c].edge = true;
   physics.constraints[c].radius = BEAM.thickness / 2;
-  const part = newPart(parts, KIND_BEAM, [a, b], { constraint: c, rest: clamped });
-  return part;
+  return registerPart(parts, KIND_BEAM, [ai, bi], { constraint: c, rest: clamped });
 }
 
-/** A stone block: four corners, four edges and two diagonals, nearly rigid. */
+// A stone block: four corners, four edges and two diagonals, nearly rigid.
 export function addBlock(physics, parts, cx, cy, opts) {
   const hw = BLOCK.width / 2;
   const hh = BLOCK.height / 2;
@@ -89,8 +87,8 @@ export function addBlock(physics, parts, cx, cy, opts) {
   // truss instead of loose blocks that slide off each other. Snap all four
   // before creating anything, so a corner never snaps onto a point this
   // block itself just created. Pass { snap: false } for a free block: it
-  // gets its own corners, so when the beams bracing it break it falls
-  // apart as its own piece instead of stretching the whole truss like a sheet.
+  // gets its own corners, so when the beams bracing it break it falls apart
+  // as its own piece instead of stretching the whole truss like a sheet.
   const snapped = opts && opts.snap === false
     ? [-1, -1, -1, -1]
     : corners.map(([x, y]) => snapPoint(physics, x, y, 14));
@@ -119,10 +117,10 @@ export function addBlock(physics, parts, cx, cy, opts) {
     }
     return ci;
   });
-  return newPart(parts, KIND_BLOCK, pts, { constraints: cons, cx, cy });
+  return registerPart(parts, KIND_BLOCK, pts, { constraints: cons, cx, cy });
 }
 
-/** A disc body (wheel or ball): centre point, 8 rim points, spokes and rim. */
+// A disc body (wheel or ball): centre point, 8 rim points, spokes and rim.
 export function addDisc(physics, parts, kind, cx, cy) {
   const radius = kind === KIND_BALL ? DISC.ballRadius : DISC.wheelRadius;
   const mass = kind === KIND_BALL ? DISC.ballMass : DISC.wheelMass;
@@ -150,12 +148,13 @@ export function addDisc(physics, parts, kind, cx, cy) {
     centre, radius, kind === KIND_BALL ? 0.55 : 0.15, kind === KIND_BALL ? 0.1 : 0.35,
   ));
   physics.circles[circle].part = id;
-  return newPart(parts, kind, [centre, ...rim], {
+  return registerPart(parts, kind, [centre, ...rim], {
     constraints: cons, circle, centre, radius,
   });
 }
 
-/** A rope: a chain of points from an anchor to a free end (or a part point). */
+// A rope: a chain of points from an anchor to a free end. The anchor is
+// pinned when it starts in empty space, or snapped onto an existing point.
 export function addRope(physics, parts, x0, y0, x1, y1) {
   const id = parts.nextId;
   let a = snapPoint(physics, x0, y0, 14);
@@ -180,18 +179,17 @@ export function addRope(physics, parts, x0, y0, x1, y1) {
     pts.push(pi);
     prev = pi;
   }
-  return newPart(parts, KIND_ROPE, pts, {});
+  return registerPart(parts, KIND_ROPE, pts, {});
 }
 
-/** A cart: a wooden chassis beam on two wheels, ready to roll. */
+// A cart: a wooden chassis beam on two wheels, ready to roll.
 export function addCart(physics, parts, cx, cy) {
   const id = parts.nextId;
   const hw = CART.wheelGap / 2;
   const wheelY = cy + CART.bodyHeight / 2;
   const wheels = [];
   for (const sx of [-1, 1]) {
-    const wheel = addDisc(physics, parts, KIND_WHEEL, cx + sx * hw, wheelY);
-    wheels.push(wheel);
+    wheels.push(addDisc(physics, parts, KIND_WHEEL, cx + sx * hw, wheelY));
   }
   // Chassis: two points above the wheels, joined by a beam and to the wheels.
   const left = physics.addPoint(makePoint(cx - hw, cy - CART.bodyHeight / 2, 1, id, 4));
@@ -207,22 +205,31 @@ export function addCart(physics, parts, cx, cy) {
     physics.constraints[axle].part = id;
     cons.push(axle);
   }
-  const part = newPart(parts, KIND_CART, [left, right, ...wheels[0].points, ...wheels[1].points], {
+  // Bottom beam between the wheel centres, closing the chassis into a
+  // rigid rectangle. Without it the chassis is an open "U" that can
+  // rotate on its axles: on landing or on a bump it twists ~60 degrees
+  // and jams, and the cart stalls dead in open ground instead of
+  // driving over the bridge.
+  const bottom = physics.addConstraint(
+    makeConstraint(wheels[0].centre, wheels[1].centre, CART.wheelGap, 1, 0),
+  );
+  physics.constraints[bottom].part = id;
+  cons.push(bottom);
+  return registerPart(parts, KIND_CART, [left, right, ...wheels[0].points, ...wheels[1].points], {
     constraints: cons, wheels, body: { left, right },
   });
-  return part;
 }
 
-/** Convenience wrappers so callers name the part, not the disc kind. */
+// Convenience wrappers so callers name the part, not the disc kind.
 export function addWheel(physics, parts, x, y) { return addDisc(physics, parts, 'wheel', x, y); }
 export function addBall(physics, parts, x, y) { return addDisc(physics, parts, 'ball', x, y); }
 
-/** The wrecking ball: a heavy disc on a chain from a fixed crane pivot. */
+// The wrecking ball: a heavy disc on a chain from a fixed crane pivot.
 export function addWreckingBall(physics, parts) {
   const id = parts.nextId;
   const pivot = physics.addPoint(makePoint(WRECKING.pivotX, WRECKING.pivotY, 0, id, 4));
   physics.points[pivot].pinned = true;
-  const chainLen = (WRECKING.chainLinks * 26);
+  const chainLen = WRECKING.chainLinks * 26;
   const startX = WRECKING.pivotX - chainLen * 0.7;
   const startY = WRECKING.pivotY + chainLen * 0.7;
   let prev = pivot;
@@ -242,13 +249,13 @@ export function addWreckingBall(physics, parts) {
   physics.points[ball.centre].invMass = 1 / WRECKING.ballMass;
   const tie = physics.addConstraint(makeConstraint(prev, ball.centre, 4, 1, 0));
   physics.constraints[tie].part = id;
-  const part = newPart(parts, KIND_WRECKING, [...pts, ...ball.points], {
+  return registerPart(parts, KIND_WRECKING, [...pts, ...ball.points], {
     pivot, ballCentre: ball.centre, ballRadius: WRECKING.ballRadius, ballPart: ball,
   });
-  return part;
 }
 
-/** Remove a part (and its ball, for the wrecking ball) from the simulation. */
+// Remove a part (and its ball, for the wrecking ball; its wheels, for the
+// cart) from the simulation.
 export function removePartFromWorld(physics, parts, part) {
   physics.removePart(part.id);
   part.alive = false;

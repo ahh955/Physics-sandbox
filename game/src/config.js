@@ -1,32 +1,34 @@
-// RUNTUH! — every tuning number and colour in one place.
-// The playfield is a fixed 1280x720 logical area; the renderer scales it to
-// the window, so no rule below depends on the screen size. The bottom strip
-// (y 636..720) is the toolbar; the ground sits at y 600 with a gap in the
-// middle that a bridge must cross.
+// RUNTUH! — all the numbers that tune the game, in one place.
+//
+// The world is a fixed 1280x720 logical field. The renderer scales it to
+// whatever window it gets, so nothing here depends on the screen. The
+// ground runs at y=600 with a gap in the middle (a bridge must cross it),
+// and the toolbar strip sits at the bottom (y=636..720).
 
 export const FIELD = { width: 1280, height: 720, groundY: 600, toolbarY: 636 };
 
-/** The gap in the ground: no ground between gapX0 and gapX1, a pit below. */
+// The pit: no ground between x0 and x1, just a drop to the pit floor.
 export const GAP = { x0: 560, x1: 720, floorY: 720 };
 
-/** The target zone on the right platform: parts landing here score. */
+// The chalk target box on the right-hand platform. Parts that land in it score.
 export const TARGET = { x0: 900, x1: 1120, label: 'TARGET' };
 
-/** The simulation's fixed step, in seconds: 60 updates a second whatever the display's rate. */
+// Fixed simulation step: 60 updates per second, whatever the display does.
 export const STEP = 1 / 60;
 
-/** Verlet solver passes per step. */
-export const SOLVER = { substeps: 2, iterations: 5 };
+// How the solver runs each step: two substeps, five constraint passes each.
+export const SOLVER = { substeps: 2, iterations: 10 };
 
 export const GRAVITY = 1400;
 export const AIR_DAMPING = 0.999;
+// Points closer than this get pushed apart (keeps stacked blocks separate).
 export const POINT_MIN_DIST = 8;
 
 export const BEAM = {
   minLength: 40,
   maxLength: 260,
   thickness: 10,
-  /** Strain beyond this flashes the beam red; beyond breakStrain it snaps. */
+  // Strain past warnStrain flashes the beam red; past breakStrain it snaps.
   warnStrain: 0.22,
   breakStrain: 0.45,
 };
@@ -41,7 +43,7 @@ export const DISC = {
   rimPoints: 8,
 };
 
-export const CART = { bodyWidth: 64, bodyHeight: 26, wheelRadius: 18, wheelGap: 44, pushSpeed: 320 };
+export const CART = { bodyWidth: 64, bodyHeight: 26, wheelRadius: 18, wheelGap: 44 };
 
 export const ROPE = { segments: 8, segmentLength: 18 };
 
@@ -93,7 +95,7 @@ export const PALETTE = {
   titleAccent: '#ffd94d',
 };
 
-/** Toolbar entries, in order. Keys 1..9 then 0 select them. */
+// The toolbar, left to right. Keys 1..9 then 0 select them.
 export const TOOLS = [
   { id: 'beam', label: 'Beam', key: '1', hint: 'drag to draw' },
   { id: 'block', label: 'Block', key: '2', hint: 'click to place' },
@@ -107,7 +109,7 @@ export const TOOLS = [
   { id: 'blast', label: 'Blast', key: '0', hint: 'click to explode' },
 ];
 
-/** Small deterministic RNG (mulberry32) so scripted scenes render the same every run. */
+// A tiny deterministic RNG (mulberry32) so scripted scenes always play the same.
 export function makeRng(seed) {
   let a = seed >>> 0;
   return function rng() {

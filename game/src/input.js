@@ -1,7 +1,8 @@
 // Keyboard and pointer input. The toolbar lives on the canvas (bottom
-// strip); clicks there pick a tool, clicks above it act on the world. One-shot
-// key presses (pause, reset, clear, gravity) are queued as bit flags and
-// taken once by the loop, so a press between two frames is never lost.
+// strip); clicks there pick a tool, clicks above it act on the world.
+// One-shot key presses (pause, reset, clear, gravity) are queued as bit
+// flags and taken once by the loop, so a press between two frames is never
+// lost.
 import { FIELD, TOOLS } from './config.js';
 
 export const ACTION_PAUSE = 1;
@@ -10,7 +11,7 @@ export const ACTION_CLEAR = 4;
 export const ACTION_GRAVITY = 8;
 export const ACTION_CONFIRM = 16;
 
-/** Toolbar button rectangles, in logical coordinates. Shared with render.js. */
+// Toolbar button rectangles, in logical coordinates. Shared with render.js.
 export function toolbarButtons() {
   const buttons = [];
   const count = TOOLS.length;
@@ -42,7 +43,7 @@ export function createInput(canvas) {
   let dragStart = null;
   let dragCurrent = null;
   let dragMoved = false;
-  /** The drag that just ended (set on pointerup), waiting to be taken. */
+  // The drag that just ended (set on pointerup), waiting to be taken.
   let releasedDrag = null;
   const buttons = toolbarButtons();
 
@@ -130,16 +131,16 @@ export function createInput(canvas) {
     tool: () => tool,
     selectTool,
     mouse: () => ({ x: mouseX, y: mouseY, down: mouseDown }),
-    /** The drag in progress (start + current), or null. */
+    // The drag in progress (start + current), or null.
     drag: () => (dragStart ? { start: dragStart, current: dragCurrent, moved: dragMoved } : null),
-    /** Consume the drag that just ended: returns it once, then clears it. */
+    // Consume the drag that just ended: returns it once, then clears it.
     takeDrag() {
       const d = releasedDrag;
       releasedDrag = null;
       return d;
     },
     buttons,
-    /** The one-shot presses since the last call, as ACTION_* flags. */
+    // The one-shot presses since the last call, as ACTION_* flags.
     takeActions() {
       const taken = actions;
       actions = 0;

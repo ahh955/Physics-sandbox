@@ -1,8 +1,9 @@
 // Drawing only: the world's state and the current screen in, pixels out.
 // The 1280x720 playfield is scaled to fit the window and centred, the
-// margin filled with the backdrop colour. Warm flat hand-drawn style: wooden
-// beams, cracked stone blocks, grass ground, blue sky. Text that holds a
-// number is rebuilt only when the number changes, so a frame allocates little.
+// margin filled with the backdrop colour. Warm flat hand-drawn style:
+// wooden beams, cracked stone blocks, grass ground, blue sky. Text that
+// holds a number is rebuilt only when the number changes, so a frame
+// allocates little.
 import {
   BEAM, FIELD, GAP, GOALS, PALETTE, TARGET, TOOLS,
 } from './config.js';
@@ -135,14 +136,20 @@ export function createRenderer(canvas) {
     const b = physics.points[part.points[1]];
     if (!a || !b || a.dead || b.dead) return;
     const con = physics.constraints[part.constraint];
-    const strain = con ? Math.abs(con.strain) : 0;
+    // A broken beam's two points can fly apart; drawing a line between
+    // them would stretch a 116px beam into a 500px diagonal slash across
+    // the scene (the wrecking shot showed exactly that). Skip a beam
+    // stretched far past its rest length — but a broken beam whose
+    // points stayed together (lumber lying on the ground after a blast)
+    // is still drawn, so the explosion shot keeps its fallen beams.
     const dx = b.x - a.x;
     const dy = b.y - a.y;
     const len = Math.hypot(dx, dy) || 1;
+    if (part.rest && len > part.rest * 1.6) return;
+    const strain = con ? Math.abs(con.strain) : 0;
     const nx = -dy / len;
     const ny = dx / len;
-    const half = BEAM.thickness / 2;
-    const stressed = strain > 0.22;
+    const stressed = strain > BEAM.warnStrain;
     const flashing = stressed && Math.floor(world.state.elapsed * 8) % 2 === 0;
     context.strokeStyle = flashing ? '#e0533d' : PALETTE.woodDark;
     context.lineWidth = BEAM.thickness + 2;
@@ -365,7 +372,6 @@ export function createRenderer(canvas) {
       context.beginPath();
       context.roundRect(b.x, b.y, b.w, b.h, 8);
       context.fill();
-      context.fillStyle = hot ? '#22303c' : PALETTE.toolbarText;
       text(b.label, b.x + b.w / 2, b.y + 30, 20, hot ? '#22303c' : PALETTE.toolbarText, 'center', 'bold');
       text(`[${b.key}]`, b.x + b.w / 2, b.y + 52, 14, hot ? '#22303c' : '#aab2bd', 'center');
     }
@@ -439,7 +445,7 @@ export function createRenderer(canvas) {
     text('Mouse builds · keys 1-0 pick tools · Space pauses · R resets', FIELD.width / 2, 520, 18, '#cdd6df', 'center');
   }
 
-  /** Paint one frame. `input` may be null (scripted scenes draw without it). */
+  // Paint one frame. `input` may be null (scripted scenes draw without it).
   function draw(world, screen, input) {
     const s = world.state;
     context.setTransform(1, 0, 0, 1, 0, 0);
