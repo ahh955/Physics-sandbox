@@ -1,14 +1,67 @@
-<!doctype html>
-<html lang="en">
+<!DOCTYPE html>
+<html lang="id">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>RUNTUH! — Build &amp; Collapse</title>
-<link rel="stylesheet" href="./style.css">
+<title>RUNTUH! — Bangun &amp; Runtuhkan</title>
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
-<canvas id="game" aria-label="RUNTUH! Build and Collapse: a physics sandbox. Build towers and bridges, then test them with the wrecking ball, earthquake or explosion."></canvas>
-<p id="status" role="status" aria-live="polite"></p>
+<header>
+  <div class="title">
+    <h1>RUNTUH!</h1>
+    <span class="subtitle">Bangun &amp; Runtuhkan — sandbox fisika</span>
+  </div>
+  <div class="hud">
+    <div class="stat">Skor <b id="score">0</b></div>
+    <div class="stat">Waktu <b id="time">0 dtk</b></div>
+    <div class="stat">Bagian <b id="parts">0</b></div>
+    <div class="stat">Putus <b id="broken">0</b></div>
+  </div>
+</header>
+
+<div class="goals">
+  <span class="goal" id="goal-bridge">🌉 Gerobak sampai seberang (+100)</span>
+  <span class="goal" id="goal-tower">🗼 Menara bertahan saat gempa (+50)</span>
+  <span class="goal" id="goal-breaker">💥 Putuskan 10 sambungan (+25)</span>
+</div>
+
+<div class="toolbar">
+  <div class="group">
+    <span class="label">Alat:</span>
+    <button data-tool="beam" class="active">🪵 Balok</button>
+    <button data-tool="block">🧱 Kotak</button>
+    <button data-tool="wheel">🛞 Roda</button>
+    <button data-tool="ball">🔗 Bola</button>
+    <button data-tool="rope">〰️ Tali</button>
+    <button data-tool="cart">🛒 Gerobak</button>
+    <button data-tool="eraser">🧽 Hapus</button>
+  </div>
+  <div class="group">
+    <span class="label">Uji:</span>
+    <button id="wreck-btn">🏗️ Bola Penghancur</button>
+    <button id="quake-btn">🌋 Gempa</button>
+    <button id="blast-btn">💣 Ledakan</button>
+  </div>
+  <div class="group">
+    <button id="pause-btn">⏸ Jeda</button>
+    <button id="clear-btn">↺ Ulangi</button>
+    <button id="mute-btn">🔊 Suara</button>
+  </div>
+</div>
+
+<div class="stage">
+  <canvas id="game" width="1280" height="720"></canvas>
+  <div id="toast"></div>
+</div>
+
+<p class="help">
+  Seret untuk membangun: Balok = tarik dua titik, Kotak/Roda/Bola/Gerobak = klik,
+  Tali = tarik garis. Seret titik mana pun untuk menariknya. Bangun jembatan
+  melewati jurang, kirim gerobak ke seberang, lalu uji dengan gempa, ledakan,
+  atau bola penghancur. Tombol: 1–7 alat, Q gempa, E ledakan, W bola, Spasi jeda, C ulangi.
+</p>
+
 <script type="module" src="./src/main.js"></script>
 </body>
 </html>

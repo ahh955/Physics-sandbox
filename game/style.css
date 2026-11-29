@@ -1,26 +1,142 @@
-html, body {
+/* RUNTUH! — flat, playful, readable. No external fonts or images. */
+* { box-sizing: border-box; }
+
+body {
   margin: 0;
-  height: 100%;
-  overflow: hidden;
-  background: #22303c;
+  background: #1d2733;
+  color: #eef2f5;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  padding: 12px 16px 20px;
 }
 
-#game {
-  position: fixed;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: 1280px;
+  margin: 0 auto;
+}
+
+.title { display: flex; align-items: baseline; gap: 12px; }
+h1 {
+  margin: 0;
+  font-size: 34px;
+  letter-spacing: 2px;
+  color: #ffd23d;
+}
+.subtitle { color: #9fb2c3; font-size: 15px; }
+
+.hud { display: flex; gap: 10px; flex-wrap: wrap; }
+.stat {
+  background: #2a3644;
+  border-radius: 8px;
+  padding: 8px 14px;
+  font-size: 14px;
+  color: #b8c6d2;
+}
+.stat b { color: #ffd23d; font-size: 17px; margin-left: 4px; }
+
+.goals {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  max-width: 1280px;
+  margin: 10px auto 0;
+}
+.goal {
+  background: #2a3644;
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 13px;
+  color: #b8c6d2;
+  border: 2px solid transparent;
+}
+.goal.done {
+  color: #1d2733;
+  background: #7ddb6a;
+  border-color: #4da63c;
+  font-weight: 700;
+}
+
+.toolbar {
+  display: flex;
+  gap: 18px;
+  flex-wrap: wrap;
+  align-items: center;
+  max-width: 1280px;
+  margin: 12px auto;
+}
+.group { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.label { font-size: 13px; color: #9fb2c3; font-weight: 700; }
+
+button {
+  background: #33465a;
+  color: #eef2f5;
+  border: 2px solid #4a5f75;
+  border-radius: 9px;
+  padding: 8px 13px;
+  font-size: 14px;
+  cursor: pointer;
+}
+button:hover { background: #3d546c; }
+button.active {
+  background: #ffd23d;
+  color: #1d2733;
+  border-color: #e0a92e;
+  font-weight: 700;
+}
+#quake-btn, #blast-btn, #wreck-btn { background: #5a3346; border-color: #7d4a63; }
+#quake-btn:hover, #blast-btn:hover, #wreck-btn:hover { background: #6e3e56; }
+
+.stage {
+  position: relative;
+  max-width: 1280px;
+  margin: 0 auto;
+}
+canvas {
   display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 12px;
+  border: 3px solid #33465a;
+  background: #8ec8ee;
   touch-action: none;
-  cursor: crosshair;
 }
 
-/* Read aloud, never shown: the status line screen readers announce. */
-#status {
+#toast {
   position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
+  left: 50%;
+  top: 18px;
+  transform: translateX(-50%) translateY(-8px);
+  background: #ffd23d;
+  color: #1d2733;
+  font-weight: 700;
+  font-size: 17px;
+  padding: 10px 20px;
+  border-radius: 999px;
+  opacity: 0;
+  transition: opacity 0.2s, transform 0.2s;
+  pointer-events: none;
   white-space: nowrap;
 }
+#toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+.help {
+  max-width: 1280px;
+  margin: 12px auto 0;
+  color: #9fb2c3;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+/* Shot mode (?shot=...): the canvas alone fills the 1280x720 frame. */
+body.shot { padding: 0; }
+body.shot header,
+body.shot .goals,
+body.shot .toolbar,
+body.shot .help,
+body.shot #toast { display: none; }
+body.shot .stage { max-width: none; margin: 0; }
+body.shot canvas { border: 0; border-radius: 0; }

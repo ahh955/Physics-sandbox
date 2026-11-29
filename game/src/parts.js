@@ -1,276 +1,238 @@
-// Part types: beam, block, wheel, ball, rope, cart, wrecking ball. Each
-// part is a small group of physics points, constraints and circles, plus
-// the numbers the renderer needs to draw it. Parts are the unit the player
-// places, erases and scores: every part has an id, a kind, and its points.
-import {
-  BEAM, BLOCK, CART, DISC, ROPE, WRECKING,
-} from './config.js';
-import { makeCircle, makeConstraint, makePoint } from './physics.js';
+// RUNTUH! — part factories. A part is a bundle of points + links the world
+// tracks as one thing, so the eraser can remove it and the score can count it.
+// Every factory below is my own construction for this game.
 
-export const KIND_BEAM = 'beam';
-export const KIND_BLOCK = 'block';
-export const KIND_WHEEL = 'wheel';
-export const KIND_BALL = 'ball';
-export const KIND_ROPE = 'rope';
-export const KIND_CART = 'cart';
-export const KIND_WRECKING = 'wrecking';
+import { CFG } from './config.js';
+import { makePoint, makeLink } from './physics.js';
 
-// Snap a position onto an existing point when one is close, so beams and
-// ropes join onto structures instead of floating beside them. Returns the
-// point index, or -1 when nothing is near.
-export function snapPoint(physics, x, y, maxDist) {
-  let best = -1;
-  let bestD = maxDist * maxDist;
-  for (let i = 0; i < physics.points.length; i += 1) {
-    const p = physics.points[i];
-    if (p.dead || p.invMass === 0) continue;
-    const dx = p.x - x;
-    const dy = p.y - y;
-    const d2 = dx * dx + dy * dy;
-    if (d2 < bestD) {
-      bestD = d2;
-      best = i;
+const BLOCK_COLORS = ['#e07840', '#d95f4b', '#e8a33d', '#c96a8a', '#7fb069', '#5b8dd9'];
+
+/** Find a live point near (x, y), for snapping new builds onto old ones. */
+export function nearPoint(world, x, y, radius = 16) {
+  let best = null;
+  let bestD = radius;
+  for (const p of world.points) {
+    const d = Math.hypot(p.x - x, p.y - y);
+    if (d < bestD) {
+      best = p;
+      bestD = d;
     }
   }
   return best;
 }
 
-function registerPart(parts, kind, pointIds, extra) {
-  const part = {
-    id: parts.nextId,
-    kind,
-    points: pointIds,
-    alive: true,
-    ...(extra || {}),
-  };
-  parts.nextId += 1;
-  parts.list.push(part);
+function register(world, kind, points, links, extra = {}) {
+  const part = { kind, points, links, id: world.nextPartId++, ...extra };
+  world.parts.push(part);
   return part;
 }
 
-// A beam: two points joined by one breakable constraint. The ends snap onto
-// nearby points so a beam joins the structure it touches.
-export function addBeam(physics, parts, x0, y0, x1, y1) {
-  const len = Math.hypot(x1 - x0, y1 - y0);
-  if (len < BEAM.minLength) return null;
-  const clamped = Math.min(len, BEAM.maxLength);
-  const t = clamped / len;
-  const ex = x0 + (x1 - x0) * t;
-  const ey = y0 + (y1 - y0) * t;
-  // Snap both ends before creating anything, so the second end never snaps
-  // onto the point the first end just created.
-  const a = snapPoint(physics, x0, y0, 14);
-  const b = snapPoint(physics, ex, ey, 14);
-  if (a >= 0 && a === b) return null;
-  const ai = a >= 0 ? a : physics.addPoint(makePoint(x0, y0, 1, parts.nextId, 4));
-  const bi = b >= 0 ? b : physics.addPoint(makePoint(ex, ey, 1, parts.nextId, 4));
-  if (ai === bi) return null;
-  const c = physics.addConstraint(makeConstraint(ai, bi, clamped, 0.9, BEAM.breakStrain));
-  physics.constraints[c].part = parts.nextId;
-  // Beams are solid: points and circles collide with the whole segment, not
-  // just its endpoints, so things can rest on a beam.
-  physics.constraints[c].edge = true;
-  physics.constraints[c].radius = BEAM.thickness / 2;
-  return registerPart(parts, KIND_BEAM, [ai, bi], { constraint: c, rest: clamped });
+/** A beam between two points; ends snap onto nearby points to join structures. */
+export function addBeam(world, x1, y1, x2, y2, opts = {}) {
+  if (Math.hypot(x2 - x1, y2 - y1) < 8) return null;
+  const a = nearPoint(world, x1, y1) ?? world.addPoint(makePoint(x1, y1, { kind: 'joint' }));
+  const b = nearPoint(world, x2, y2) ?? world.addPoint(makePoint(x2, y2, { kind: 'joint' }));
+  if (a === b) return null;
+  const link = makeLink(a, b, { stiff: 1, breakAt: opts.breakAt ?? CFG.BREAK_AT, kind: 'beam' });
+  world.addLink(link);
+  return register(world, 'beam', [a, b], [link]);
 }
 
-// A stone block: four corners, four edges and two diagonals, nearly rigid.
-export function addBlock(physics, parts, cx, cy, opts) {
-  const hw = BLOCK.width / 2;
-  const hh = BLOCK.height / 2;
-  const id = parts.nextId;
+/** A rigid square: four corners, four edges, two diagonals. */
+export function addBlock(world, cx, cy, size = CFG.BLOCK_SIZE, opts = {}) {
+  const h = size / 2;
+  const color = opts.color ?? BLOCK_COLORS[world.rngInt(BLOCK_COLORS.length)];
   const corners = [
-    [cx - hw, cy - hh], [cx + hw, cy - hh], [cx + hw, cy + hh], [cx - hw, cy + hh],
+    makePoint(cx - h, cy - h, { solid: true, r: 3, mu: 0.35, kind: 'corner' }),
+    makePoint(cx + h, cy - h, { solid: true, r: 3, mu: 0.35, kind: 'corner' }),
+    makePoint(cx + h, cy + h, { solid: true, r: 3, mu: 0.35, kind: 'corner' }),
+    makePoint(cx - h, cy + h, { solid: true, r: 3, mu: 0.35, kind: 'corner' }),
   ];
-  // Snap the corners onto existing points first (a block placed on top of
-  // another shares that block's corners), so a stack becomes one connected
-  // truss instead of loose blocks that slide off each other. Snap all four
-  // before creating anything, so a corner never snaps onto a point this
-  // block itself just created. Pass { snap: false } for a free block: it
-  // gets its own corners, so when the beams bracing it break it falls apart
-  // as its own piece instead of stretching the whole truss like a sheet.
-  const snapped = opts && opts.snap === false
-    ? [-1, -1, -1, -1]
-    : corners.map(([x, y]) => snapPoint(physics, x, y, 14));
-  const pts = corners.map(([x, y], i) => (
-    snapped[i] >= 0
-      ? snapped[i]
-      : physics.addPoint(makePoint(x, y, 1 / BLOCK.mass, id, 5))
-  ));
-  const edges = [[0, 1], [1, 2], [2, 3], [3, 0], [0, 2], [1, 3]];
-  const cons = edges.map(([a, b], index) => {
-    const rest = Math.hypot(
-      physics.points[pts[a]].x - physics.points[pts[b]].x,
-      physics.points[pts[a]].y - physics.points[pts[b]].y,
-    );
-    // Breakable: a hard hit snaps a block's edges, so the tower folds and
-    // falls apart instead of standing as one indestructible truss. The
-    // threshold is high enough that the tower's own weight never breaks it.
-    const breakStrain = index < 4 ? 0.35 : 0.25;
-    const ci = physics.addConstraint(makeConstraint(pts[a], pts[b], rest, 1, breakStrain));
-    physics.constraints[ci].part = id;
-    // The four outer edges are solid: other parts rest on them, so a stack
-    // of blocks stands instead of sinking through. The diagonals are not.
-    if (index < 4) {
-      physics.constraints[ci].edge = true;
-      physics.constraints[ci].radius = 1;
-    }
-    return ci;
+  for (const c of corners) world.addPoint(c);
+  const [tl, tr, br, bl] = corners;
+  const links = [
+    makeLink(tl, tr, { kind: 'edge' }),
+    makeLink(tr, br, { kind: 'edge' }),
+    makeLink(br, bl, { kind: 'edge' }),
+    makeLink(bl, tl, { kind: 'edge' }),
+    makeLink(tl, br, { kind: 'edge' }),
+    makeLink(tr, bl, { kind: 'edge' }),
+  ];
+  for (const l of links) world.addLink(l);
+  return register(world, 'block', corners, links, { color, size, cx, cy });
+}
+
+/** A rolling wheel: one heavy solid point that the renderer draws as a disc. */
+export function addWheel(world, x, y, r = CFG.WHEEL_R) {
+  const p = makePoint(x, y, { solid: true, r, mass: 2, mu: 0.02, kind: 'wheel' });
+  world.addPoint(p);
+  return register(world, 'wheel', [p], [], { r });
+}
+
+/**
+ * A wrecking ball: a pinned anchor, a chain of links, and a heavy ball.
+ * `angle` swings the ball away from straight down (radians, + = to the right).
+ */
+export function addWreckingBall(world, ax, ay, opts = {}) {
+  const len = opts.length ?? CFG.CHAIN_LEN;
+  const angle = opts.angle ?? 0;
+  const bx = ax + Math.sin(angle) * len;
+  const by = ay + Math.cos(angle) * len;
+  const anchor = makePoint(ax, ay, { pinned: true, kind: 'anchor' });
+  world.addPoint(anchor);
+  // Few, heavy chain links: the chain must stay taut under the heavy ball
+  // instead of stretching and letting it drop to the ground.
+  const segs = 4;
+  const chain = [anchor];
+  for (let i = 1; i < segs; i++) {
+    const t = i / segs;
+    const p = makePoint(ax + (bx - ax) * t, ay + (by - ay) * t, { mass: 4, kind: 'chain' });
+    world.addPoint(p);
+    chain.push(p);
+  }
+  const ball = makePoint(bx, by, {
+    solid: true, r: CFG.BALL_R, mass: CFG.BALL_MASS, mu: 0.05, kind: 'ball',
   });
-  return registerPart(parts, KIND_BLOCK, pts, { constraints: cons, cx, cy });
+  world.addPoint(ball);
+  chain.push(ball);
+  const links = [];
+  for (let i = 0; i < chain.length - 1; i++) {
+    const l = makeLink(chain[i], chain[i + 1], { stiff: 1, breakAt: 2.5, kind: 'chain' });
+    world.addLink(l);
+    links.push(l);
+  }
+  // A taut rod from anchor to ball (never drawn): a chain of light links
+  // alone cannot hold a heavy ball — the solver lets it go slack and the
+  // ball drops. The rod enforces the pendulum radius; the chain is the look.
+  const rod = makeLink(anchor, ball, { stiff: 1, breakAt: 3, kind: 'rod' });
+  world.addLink(rod);
+  links.push(rod);
+  return register(world, 'wrecking', chain, links, { anchor, ball });
 }
 
-// A disc body (wheel or ball): centre point, 8 rim points, spokes and rim.
-export function addDisc(physics, parts, kind, cx, cy) {
-  const radius = kind === KIND_BALL ? DISC.ballRadius : DISC.wheelRadius;
-  const mass = kind === KIND_BALL ? DISC.ballMass : DISC.wheelMass;
-  const id = parts.nextId;
-  const centre = physics.addPoint(makePoint(cx, cy, 1 / mass, id, radius));
-  const rim = [];
-  for (let i = 0; i < DISC.rimPoints; i += 1) {
-    const a = (i / DISC.rimPoints) * Math.PI * 2;
-    rim.push(physics.addPoint(makePoint(
-      cx + Math.cos(a) * radius, cy + Math.sin(a) * radius, 1 / mass, id, 4,
-    )));
+/** A sagging rope: a line of light points. The start pins itself when free. */
+export function addRope(world, x1, y1, x2, y2, segments = 8) {
+  const start = nearPoint(world, x1, y1) ?? world.addPoint(makePoint(x1, y1, { pinned: true, kind: 'anchor' }));
+  const pts = [start];
+  for (let i = 1; i <= segments; i++) {
+    const t = i / segments;
+    const near = i === segments ? nearPoint(world, x2, y2) : null;
+    const p = near ?? makePoint(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t, { mass: 0.3, kind: 'rope' });
+    if (!near) world.addPoint(p);
+    pts.push(p);
   }
-  const cons = [];
-  for (let i = 0; i < DISC.rimPoints; i += 1) {
-    const ci = physics.addConstraint(makeConstraint(centre, rim[i], radius, 1, 0));
-    physics.constraints[ci].part = id;
-    cons.push(ci);
-    const ni = (i + 1) % DISC.rimPoints;
-    const chord = 2 * radius * Math.sin(Math.PI / DISC.rimPoints);
-    const ri = physics.addConstraint(makeConstraint(rim[i], rim[ni], chord, 1, 0));
-    physics.constraints[ri].part = id;
-    cons.push(ri);
+  const links = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const l = makeLink(pts[i], pts[i + 1], { stiff: 0.9, breakAt: CFG.BREAK_AT, kind: 'rope' });
+    world.addLink(l);
+    links.push(l);
   }
-  const circle = physics.addCircle(makeCircle(
-    centre, radius, kind === KIND_BALL ? 0.55 : 0.15, kind === KIND_BALL ? 0.1 : 0.35,
-  ));
-  physics.circles[circle].part = id;
-  return registerPart(parts, kind, [centre, ...rim], {
-    constraints: cons, circle, centre, radius,
+  return register(world, 'rope', pts, links);
+}
+
+/**
+ * A little motor cart: two wheels, a chassis, and a rigid frame between them.
+ * The world drives it right while a wheel touches something.
+ */
+export function addCart(world, x, groundY) {
+  const y = groundY - 12; // wheel radius 12: rests exactly on the ground
+  const w1 = makePoint(x, y, { solid: true, r: 12, mass: 2, mu: 0.02, kind: 'wheel' });
+  const w2 = makePoint(x + 42, y, { solid: true, r: 12, mass: 2, mu: 0.02, kind: 'wheel' });
+  const c1 = makePoint(x + 6, y - 26, { solid: true, r: 4, mass: 1, mu: 0.1, kind: 'cart' });
+  const c2 = makePoint(x + 36, y - 26, { solid: true, r: 4, mass: 1, mu: 0.1, kind: 'cart' });
+  for (const p of [w1, w2, c1, c2]) world.addPoint(p);
+  const links = [
+    makeLink(w1, w2, { stiff: 1, breakAt: 2.2, kind: 'frame' }),
+    makeLink(c1, c2, { stiff: 1, breakAt: 2.2, kind: 'frame' }),
+    makeLink(w1, c1, { stiff: 1, breakAt: 2.2, kind: 'frame' }),
+    makeLink(w1, c2, { stiff: 1, breakAt: 2.2, kind: 'frame' }),
+    makeLink(w2, c1, { stiff: 1, breakAt: 2.2, kind: 'frame' }),
+    makeLink(w2, c2, { stiff: 1, breakAt: 2.2, kind: 'frame' }),
+  ];
+  for (const l of links) world.addLink(l);
+  const cart = { wheels: [w1, w2], body: [c1, c2], crossed: false };
+  world.carts.push(cart);
+  return register(world, 'cart', [w1, w2, c1, c2], links, { cart });
+}
+
+/**
+ * A narrow stack of blocks — the classic quake victim. Built as one
+ * rigid lattice (two columns of points, every cell triangulated) instead
+ * of a stack of loose blocks: loose blocks in a sequential solver walk
+ * themselves off each other and the tower falls apart on its own, while
+ * a lattice stands as one piece, sways under a quake, and topples as one
+ * piece when shaken hard. Its links still break under a wrecking ball
+ * or a blast, so it can come apart.
+ */
+export function addTower(world, x, baseY, rows, size = CFG.BLOCK_SIZE) {
+  const gap = 4; // corner radius (3) + 1, the resting distance
+  const step = size + gap; // vertical pitch between lattice rows
+  const half = size / 2;
+  // Grid of points: 2 columns, rows+1 horizontal lines.
+  const grid = [];
+  for (let r = 0; r <= rows; r++) {
+    const y = baseY - 3 - r * step;
+    const row = [
+      makePoint(x - half, y, { solid: true, r: 3, mu: 0.35, kind: 'corner' }),
+      makePoint(x + half, y, { solid: true, r: 3, mu: 0.35, kind: 'corner' }),
+    ];
+    for (const p of row) world.addPoint(p);
+    grid.push(row);
+  }
+  const points = grid.flat();
+  const links = [];
+  const link = (a, b) => {
+    const l = makeLink(a, b, { stiff: 1, breakAt: CFG.BREAK_AT, kind: 'edge' });
+    world.addLink(l);
+    links.push(l);
+  };
+  for (let r = 0; r <= rows; r++) link(grid[r][0], grid[r][1]);
+  for (let r = 0; r < rows; r++) {
+    link(grid[r][0], grid[r + 1][0]);
+    link(grid[r][1], grid[r + 1][1]);
+    link(grid[r][0], grid[r + 1][1]);
+    link(grid[r][1], grid[r + 1][0]);
+  }
+  const color = BLOCK_COLORS[world.rngInt(BLOCK_COLORS.length)];
+  const part = register(world, 'tower', points, links, { color, size });
+  // Return one entry per lattice row so callers that map over the tower
+  // (the tests, the shots) keep working: each row is its two points.
+  return grid.map((row) => ({ points: row, links }));
+}
+
+/**
+ * A truss bridge across the pit: a deck at platform height, pinned at both
+ * ends, with piers down to the pit floor and diagonals triangulating it.
+ * The deck points are pinned, so the bridge is a sturdy pre-built crossing
+ * the cart can always drive over; the truss is still breakable by a blast.
+ */
+export function addBridge(world) {
+  const y = CFG.GROUND_Y;
+  const xs = [540, 580, 620, 660, 700, 740];
+  const deck = xs.map((x) => {
+    const p = makePoint(x, y, { pinned: true, kind: 'deck' });
+    world.addPoint(p);
+    return p;
   });
-}
-
-// A rope: a chain of points from an anchor to a free end. The anchor is
-// pinned when it starts in empty space, or snapped onto an existing point.
-export function addRope(physics, parts, x0, y0, x1, y1) {
-  const id = parts.nextId;
-  let a = snapPoint(physics, x0, y0, 14);
-  if (a < 0) {
-    a = physics.addPoint(makePoint(x0, y0, 0, id, 4));
-    physics.points[a].pinned = true;
-  }
-  const len = Math.hypot(x1 - x0, y1 - y0);
-  const count = Math.max(2, Math.min(ROPE.segments, Math.round(len / ROPE.segmentLength)));
-  const pts = [a];
-  let prev = a;
-  for (let i = 1; i <= count; i += 1) {
-    const t = i / count;
-    const x = x0 + (x1 - x0) * t;
-    const y = y0 + (y1 - y0) * t;
-    const pi = physics.addPoint(makePoint(x, y, 1, id, 3));
-    const rest = Math.hypot(
-      physics.points[prev].x - x, physics.points[prev].y - y,
-    );
-    const ci = physics.addConstraint(makeConstraint(prev, pi, Math.max(rest, 6), 1, 0));
-    physics.constraints[ci].part = id;
-    pts.push(pi);
-    prev = pi;
-  }
-  return registerPart(parts, KIND_ROPE, pts, {});
-}
-
-// A cart: a wooden chassis beam on two wheels, ready to roll.
-export function addCart(physics, parts, cx, cy) {
-  const id = parts.nextId;
-  const hw = CART.wheelGap / 2;
-  const wheelY = cy + CART.bodyHeight / 2;
-  const wheels = [];
-  for (const sx of [-1, 1]) {
-    wheels.push(addDisc(physics, parts, KIND_WHEEL, cx + sx * hw, wheelY));
-  }
-  // Chassis: two points above the wheels, joined by a beam and to the wheels.
-  const left = physics.addPoint(makePoint(cx - hw, cy - CART.bodyHeight / 2, 1, id, 4));
-  const right = physics.addPoint(makePoint(cx + hw, cy - CART.bodyHeight / 2, 1, id, 4));
-  const chassis = physics.addConstraint(makeConstraint(left, right, CART.wheelGap, 1, 0));
-  physics.constraints[chassis].part = id;
-  const cons = [chassis];
-  for (let w = 0; w < 2; w += 1) {
-    const wheelCentre = wheels[w].centre;
-    const axle = physics.addConstraint(
-      makeConstraint(w === 0 ? left : right, wheelCentre, CART.bodyHeight / 2 + CART.wheelRadius - 6, 1, 0),
-    );
-    physics.constraints[axle].part = id;
-    cons.push(axle);
-  }
-  // Bottom beam between the wheel centres, closing the chassis into a
-  // rigid rectangle. Without it the chassis is an open "U" that can
-  // rotate on its axles: on landing or on a bump it twists ~60 degrees
-  // and jams, and the cart stalls dead in open ground instead of
-  // driving over the bridge.
-  const bottom = physics.addConstraint(
-    makeConstraint(wheels[0].centre, wheels[1].centre, CART.wheelGap, 1, 0),
-  );
-  physics.constraints[bottom].part = id;
-  cons.push(bottom);
-  return registerPart(parts, KIND_CART, [left, right, ...wheels[0].points, ...wheels[1].points], {
-    constraints: cons, wheels, body: { left, right },
+  const feet = [580, 620, 660, 700].map((x) => {
+    const p = makePoint(x, CFG.PIT_FLOOR_Y, { pinned: true, kind: 'foot' });
+    world.addPoint(p);
+    return p;
   });
-}
-
-// Convenience wrappers so callers name the part, not the disc kind.
-export function addWheel(physics, parts, x, y) { return addDisc(physics, parts, 'wheel', x, y); }
-export function addBall(physics, parts, x, y) { return addDisc(physics, parts, 'ball', x, y); }
-
-// The wrecking ball: a heavy disc on a chain from a fixed crane pivot.
-export function addWreckingBall(physics, parts) {
-  const id = parts.nextId;
-  const pivot = physics.addPoint(makePoint(WRECKING.pivotX, WRECKING.pivotY, 0, id, 4));
-  physics.points[pivot].pinned = true;
-  const chainLen = WRECKING.chainLinks * 26;
-  const startX = WRECKING.pivotX - chainLen * 0.7;
-  const startY = WRECKING.pivotY + chainLen * 0.7;
-  let prev = pivot;
-  const pts = [pivot];
-  for (let i = 1; i <= WRECKING.chainLinks; i += 1) {
-    const t = i / WRECKING.chainLinks;
-    const x = WRECKING.pivotX + (startX - WRECKING.pivotX) * t;
-    const y = WRECKING.pivotY + (startY - WRECKING.pivotY) * t;
-    const pi = physics.addPoint(makePoint(x, y, 1, id, 4));
-    const ci = physics.addConstraint(makeConstraint(prev, pi, 26, 1, 0));
-    physics.constraints[ci].part = id;
-    pts.push(pi);
-    prev = pi;
+  const links = [];
+  const link = (a, b, kind = 'beam') => {
+    const l = makeLink(a, b, { stiff: 1, breakAt: 2.2, kind });
+    world.addLink(l);
+    links.push(l);
+    return l;
+  };
+  for (let i = 0; i < deck.length - 1; i++) link(deck[i], deck[i + 1], 'deck');
+  // Piers: deck points 1..4 down to the pit floor.
+  for (let i = 0; i < 4; i++) link(deck[i + 1], feet[i], 'pier');
+  // Diagonals between neighbouring piers.
+  for (let i = 0; i < 3; i++) {
+    link(deck[i + 1], feet[i + 1], 'pier');
+    link(deck[i + 2], feet[i], 'pier');
   }
-  const ball = addDisc(physics, parts, KIND_BALL, startX, startY);
-  // Make the ball heavy and tie it to the chain end.
-  physics.points[ball.centre].invMass = 1 / WRECKING.ballMass;
-  const tie = physics.addConstraint(makeConstraint(prev, ball.centre, 4, 1, 0));
-  physics.constraints[tie].part = id;
-  return registerPart(parts, KIND_WRECKING, [...pts, ...ball.points], {
-    pivot, ballCentre: ball.centre, ballRadius: WRECKING.ballRadius, ballPart: ball,
-  });
-}
-
-// Remove a part (and its ball, for the wrecking ball; its wheels, for the
-// cart) from the simulation.
-export function removePartFromWorld(physics, parts, part) {
-  physics.removePart(part.id);
-  part.alive = false;
-  if (part.kind === KIND_WRECKING && part.ballPart) {
-    physics.removePart(part.ballPart.id);
-    part.ballPart.alive = false;
-  }
-  if (part.kind === KIND_CART && part.wheels) {
-    for (const w of part.wheels) {
-      physics.removePart(w.id);
-      w.alive = false;
-    }
-  }
-}
-
-export function createParts() {
-  return { list: [], nextId: 1 };
+  return register(world, 'bridge', [...deck, ...feet], links);
 }

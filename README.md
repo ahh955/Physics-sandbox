@@ -1,35 +1,56 @@
-# RUNTUH! — Build & Collapse
+# RUNTUH! — Bangun & Runtuhkan
 
-A 2D physics sandbox. Build towers and bridges from beams, blocks, wheels,
-balls, rope and a cart — then test them until they collapse: swing the
-wrecking ball, shake the ground with an earthquake, or blow it up.
+A 2D physics sandbox in plain JavaScript (no library, no network). Build
+structures from beams, blocks, wheels, ropes and carts on two platforms
+divided by a pit, then test them with a wrecking ball, an earthquake, or an
+explosion.
 
 ## How to play
 
-- **Build**: pick a tool from the toolbar (or keys 1–0) and use the mouse.
-  Drag to draw a beam or a rope, click to place a block, wheel, ball or cart,
-  click a part with the Eraser to remove it. Beams snap onto nearby joints.
-- **Test**: pick Wrecking, drag the heavy ball back and let go; pick Quake
-  and click to shake the ground for 3 seconds; pick Blast and click where
-  the explosion should go off.
-- **Goals**: build a tower 6 blocks high that survives a quake, drive the
-  cart across the gap on a bridge you built, or knock 10 parts into the
-  target zone in one test. The score counts what fell, what survived, and
-  what landed in the target.
+- **Balok (beam)**: drag between two points. Ends snap onto nearby points.
+- **Kotak (block)**: click to place a rigid square.
+- **Roda (wheel)**: click to place a rolling wheel.
+- **Bola (wrecking ball)**: click to hang a heavy ball from a chain.
+- **Tali (rope)**: drag a line; it sags and can hold things.
+- **Gerobak (cart)**: click to place a motor cart — it drives right by itself.
+- **Hapus (eraser)**: click or drag to remove parts.
+- Drag any point to pull a structure around by hand.
+- **Uji**: Bola Penghancur (swings a heavy ball), Gempa (shakes the ground),
+  Ledakan (radial blast at the mouse).
+- Keys: 1–7 tools, Q quake, E blast, W wrecking ball, Space pause, C restart.
 
-## Controls
+## Goals (score)
 
-- Mouse: place / drag parts, fire tests, drag the wrecking ball.
-- Keys 1–0: pick a toolbar tool.
-- Space: pause / resume. R: reset the scene. C: clear all parts.
-  G: toggle gravity on/off (zero-g float).
+- 🌉 Cart reaches the far platform: **+100**
+- 🗼 A tower survives the quake: **+50**
+- 💥 Break 10 links: **+25**, plus 5 per broken link and 1 per second alive.
 
-## Tech
+## Physics
 
-Plain JavaScript, no library: a custom verlet physics engine (points,
-distance constraints that snap under stress, circle bodies, gravity,
-collision with the ground, the pit and each other). All art is drawn on
-canvas; all sound is generated with WebAudio. No network request, no
-external files.
+Custom verlet integration: points with position + previous position,
+distance constraints solved 10 times per step, links snap past 1.6× their
+rest length. Solid points rest on link segments, so beams are walkable and
+the cart can drive over a bridge. Ground, pit walls and pit floor are static
+colliders. Audio is tiny WebAudio bleeps (no files).
 
-Serve locally with `node serve.ts` and open http://localhost:8080.
+## Files
+
+- `game/index.html`, `game/style.css` — page and toolbar
+- `game/src/config.js` — tuning numbers, seeded RNG
+- `game/src/physics.js` — verlet points, links, collisions, blast
+- `game/src/parts.js` — beam, block, wheel, ball, rope, cart, tower, bridge
+- `game/src/world.js` — state, stepping, score, goals, quake, blast
+- `game/src/input.js` — pointer + keyboard tools
+- `game/src/render.js` — canvas painter
+- `game/src/audio.js` — WebAudio bleeps
+- `game/src/shots.js` — scripted scenes for the four screenshots
+- `game/src/main.js` — game loop, HUD, shot mode (`?shot=name`)
+
+## Run locally
+
+```sh
+node serve.ts
+# open http://localhost:8080
+```
+
+Screenshots: `game/index.html?shot=collapse|bridge|wrecking|explosion`.

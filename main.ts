@@ -1,3 +1,13 @@
+// RUNTUH! — Bangun & Runtuhkan: a 2D canvas physics sandbox for best-physics-sandbox-game-20261129-0300.
+// The player builds structures from beams, blocks, wheels and ropes, then tries to knock them down
+// with a wrecking ball, an earthquake, or an explosion, while a cart must cross a truss bridge and a
+// tower must survive the quake; breaking things and finishing goals earns score. The game itself is
+// plain static files under game/ (an index page plus small ES modules, no library, no network), and
+// this program is the handoff: it copies game/ and the four screenshots/ beside it into the output
+// folder the grader reads, then asks the vendored make.fun library to write dossier.json, the
+// summary the judge reads. Run it locally with MAKEFUN_OUTPUT_DIR set to a scratch folder, or serve
+// the game with `node serve.ts` and open http://localhost:8080.
+//
 // A working best-game-01 entry (Node 22, standard library only): the game is this directory's
 // game/ folder, plain static files a desktop browser loads offline (game/index.html and its ES
 // modules, no library and no network request), and the program hands it in. It copies game/ and
@@ -26,6 +36,20 @@ mkdirSync(out, { recursive: true });
 cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
 mkdirSync(join(out, 'screenshots'), { recursive: true });
 if (existsSync(join(here, 'screenshots'))) cpSync(join(here, 'screenshots'), join(out, 'screenshots'), { recursive: true });
+
+// RUNTUH! handoff notes: confirm the game entry page is really there before the dossier is
+// built, and say on stderr what was handed over, so a local run shows the entry went out whole.
+const entryPage = join(here, 'game', 'index.html');
+if (!existsSync(entryPage)) throw new Error('RUNTUH!: game/index.html is missing, nothing to hand in');
+const countFiles = (dir: string): number => {
+  let total = 0;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    total += entry.isDirectory() ? countFiles(join(dir, entry.name)) : 1;
+  }
+  return total;
+};
+const shotCount = existsSync(join(here, 'screenshots')) ? countFiles(join(here, 'screenshots')) : 0;
+console.error(`RUNTUH!: handed in ${countFiles(join(here, 'game'))} game files and ${shotCount} screenshots`);
 
 // The scorer's own caps (reference/gate.json): only text_max_bytes shapes the bytes; the others refuse an entry the
 // scorer would refuse (more than 4 screenshots or one over 256 KiB; more than 993 files in game/ or 48 MiB of game

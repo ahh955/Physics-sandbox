@@ -1,212 +1,190 @@
-// Boot and the one loop: input is read every frame, the world advances in
-// fixed 1/60 s steps (several in a slow frame, none in a fast one), and the
-// renderer paints what is there. The game moves between two screens: title
-// and play (plus paused). The mouse builds with the selected tool; the
-// wrecking ball is dragged and let go; quake and blast fire on click.
-//
-// ?seed=N fixes the scene's randomness. ?shot=collapse|bridge|wrecking|
-// explosion (with &seed=N) stages that scene instead of running the loop,
-// paints it twice and sets window.__shotReady for a screenshot.
-import { FIELD, STEP } from './config.js';
+// RUNTUH! — wiring: game loop, toolbar, HUD, and the scripted shot mode.
+// The simulation lives in world.js; this file only drives it and paints it.
+
+import { CFG } from './config.js';
 import { createWorld } from './world.js';
-import {
-  ACTION_CLEAR, ACTION_CONFIRM, ACTION_GRAVITY, ACTION_PAUSE, ACTION_RESET, createInput,
-} from './input.js';
-import { createRenderer, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
-import { createAudio } from './audio.js';
-import { stageShot } from './shots.js';
-import { addBall, addBeam, addBlock, addCart, addDisc, addRope } from './parts.js';
-import { removePartFromWorld } from './parts.js';
-
-// The longest frame the loop catches up on; a longer stall (a hidden tab)
-// is dropped, not replayed.
-const MAX_FRAME = 0.25;
-
-const params = new URLSearchParams(window.location.search);
-const shot = params.get('shot');
-const seedParam = Number.parseInt(params.get('seed') ?? '', 10);
-const seed = Number.isInteger(seedParam) ? seedParam : 1;
+import { drawWorld } from './render.js';
+import { createInput, TOOLS, TOOL_LABELS } from './input.js';
+import { buildShot } from './shots.js';
+import { addTower, addBridge, addCart, addBlock, addBeam } from './parts.js';
+import { groundY } from './physics.js';
+import { sndBreak, sndGoal, sndBoom, sndQuake, setMuted, isMuted } from './audio.js';
 
 const canvas = document.getElementById('game');
-const status = document.getElementById('status');
-const world = createWorld(seed);
-const renderer = createRenderer(canvas);
-const audio = createAudio();
+const ctx = canvas.getContext('2d');
+const world = createWorld(20261129);
 
-function runShot(name) {
-  const scene = stageShot(name, world);
-  let painted = 0;
-  function paint() {
-    renderer.draw(world, scene.screen, null);
-    painted += 1;
-    if (painted < 2) requestAnimationFrame(paint);
-    else window.__shotReady = true;
-  }
-  requestAnimationFrame(paint);
+/** A starter scene so the game is alive on first load. */
+function starterScene() {
+  addTower(world, 300, CFG.GROUND_Y, 4);
+  addBridge(world);
+  addCart(world, 420, groundY(420));
+  addBlock(world, 900, CFG.GROUND_Y - 18);
+  addBlock(world, 900, CFG.GROUND_Y - 54);
+  addBeam(world, 860, CFG.GROUND_Y - 80, 940, CFG.GROUND_Y - 80);
 }
 
-function runGame() {
-  const input = createInput(canvas);
-  let screen = SCREEN_TITLE;
-  let accumulator = 0;
-  let last = performance.now();
-  let lastTool = input.tool();
-  let wreckingDrag = false;
+// ---- HUD -----------------------------------------------------------------
 
-  function announce(message) {
-    status.textContent = message;
-  }
+const el = (id) => document.getElementById(id);
+const scoreEl = el('score');
+const timeEl = el('time');
+const partsEl = el('parts');
+const brokenEl = el('broken');
+const goalBridge = el('goal-bridge');
+const goalTower = el('goal-tower');
+const goalBreaker = el('goal-breaker');
+const toastEl = el('toast');
+let toastTimer = null;
 
-  function startGame() {
-    screen = SCREEN_PLAY;
-    announce('Playing. Build with the mouse, test with the wrecking ball, quake or blast.');
-  }
+function showToast(text) {
+  toastEl.textContent = text;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2600);
+}
 
-  // What a click or drag does with the current tool.
-  function useToolAt(x, y, drag) {
-    const tool = input.tool();
-    const { physics, parts } = world;
-    if (tool === 'beam' && drag) {
-      const part = addBeam(physics, parts, drag.start.x, drag.start.y, drag.current.x, drag.current.y);
-      if (part) audio.tick();
-    } else if (tool === 'block') {
-      addBlock(physics, parts, x, y);
-      audio.tick();
-    } else if (tool === 'wheel') {
-      addDisc(physics, parts, 'wheel', x, y);
-      audio.tick();
-    } else if (tool === 'ball') {
-      addBall(physics, parts, x, y);
-      audio.tick();
-    } else if (tool === 'rope' && drag) {
-      const part = addRope(physics, parts, drag.start.x, drag.start.y, drag.current.x, drag.current.y);
-      if (part) audio.tick();
-    } else if (tool === 'cart') {
-      addCart(physics, parts, x, y);
-      audio.tick();
-    } else if (tool === 'eraser') {
-      const hit = pickPart(x, y);
-      if (hit) {
-        removePartFromWorld(physics, parts, hit);
-        audio.tick();
-      }
-    } else if (tool === 'quake') {
-      world.fireQuake();
-      audio.boom();
-    } else if (tool === 'blast') {
-      world.fireBlast(x, y);
-      audio.boom();
-    }
-    world.recount();
-  }
-
-  // The nearest live part whose centre is close to (x, y).
-  function pickPart(x, y) {
-    let best = null;
-    let bestD = 40 * 40;
-    for (const part of world.parts.list) {
-      if (!part.alive) continue;
-      const c = world.partCentre(part);
-      if (!c) continue;
-      const d2 = (c.x - x) * (c.x - x) + (c.y - y) * (c.y - y);
-      if (d2 < bestD) {
-        bestD = d2;
-        best = part;
-      }
-    }
-    return best;
-  }
-
-  function handlePointer() {
-    const mouse = input.mouse();
-    const tool = input.tool();
-    if (tool !== lastTool) {
-      lastTool = tool;
-      audio.tick();
-    }
-    if (tool === 'wrecking') {
-      if (mouse.down && !wreckingDrag) {
-        wreckingDrag = true;
-        world.ensureWrecking();
-      }
-      if (wreckingDrag) {
-        if (mouse.down) world.dragWreckingTo(mouse.x, mouse.y);
-        else {
-          wreckingDrag = false;
-          world.releaseWrecking();
-        }
-      }
-      return;
-    }
-    // A finished drag (mouse released) applies drag tools; a plain click
-    // applies click tools. takeDrag consumes the drag once.
-    const drag = input.takeDrag();
-    if (drag && drag.moved && (tool === 'beam' || tool === 'rope')) {
-      useToolAt(drag.current.x, drag.current.y, drag);
-    } else if (drag && !drag.moved && tool !== 'beam' && tool !== 'rope') {
-      useToolAt(drag.start.x, drag.start.y, null);
-    }
-  }
-
-  function handleActions() {
-    const actions = input.takeActions();
-    if (actions & ACTION_CONFIRM && screen === SCREEN_TITLE) {
-      audio.unlock();
-      startGame();
-    } else if (actions & ACTION_PAUSE && screen === SCREEN_PLAY) {
-      screen = SCREEN_PAUSED;
-      world.state.paused = true;
-      announce('Paused.');
-    } else if (actions & (ACTION_PAUSE | ACTION_CONFIRM) && screen === SCREEN_PAUSED) {
-      screen = SCREEN_PLAY;
-      world.state.paused = false;
-      announce('Playing.');
-    }
-    if (actions & ACTION_RESET) {
-      world.reset();
-      announce('Scene reset.');
-    }
-    if (actions & ACTION_CLEAR) world.clearParts();
-    if (actions & ACTION_GRAVITY) {
-      world.setGravityOn(!world.state.gravityOn);
-      announce(world.state.gravityOn ? 'Gravity on.' : 'Gravity off — everything floats.');
-    }
-  }
-
-  function frame(now) {
-    requestAnimationFrame(frame);
-    accumulator += Math.min((now - last) / 1000, MAX_FRAME);
-    last = now;
-    handleActions();
-    if (screen === SCREEN_PLAY) {
-      handlePointer();
-      while (accumulator >= STEP) {
-        const before = world.state.lastBreaks;
-        world.step(STEP);
-        if (world.state.lastBreaks > before) audio.crack();
-        accumulator -= STEP;
-      }
-    } else {
-      accumulator = 0;
-    }
-    renderer.draw(world, screen, input);
-  }
-
-  canvas.addEventListener('pointerdown', () => {
-    audio.unlock();
-    if (screen === SCREEN_TITLE) startGame();
+function refreshHud() {
+  scoreEl.textContent = String(Math.floor(world.score));
+  timeEl.textContent = `${Math.floor(world.time)} dtk`;
+  partsEl.textContent = String(world.parts.length);
+  brokenEl.textContent = String(world.brokenCount);
+  goalBridge.classList.toggle('done', world.goals.bridge);
+  goalTower.classList.toggle('done', world.goals.tower);
+  goalBreaker.classList.toggle('done', world.goals.breaker);
+  document.querySelectorAll('[data-tool]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.tool === input.tool);
   });
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden && screen === SCREEN_PLAY) {
-      screen = SCREEN_PAUSED;
-      world.state.paused = true;
-      announce('Paused.');
-    }
-  });
+}
 
-  announce('RUNTUH! Build and collapse. Click to start.');
+// ---- input ----------------------------------------------------------------
+
+let paused = false;
+const input = createInput(canvas, world, {
+  onChange: refreshHud,
+  onTogglePause: () => {
+    paused = !paused;
+    el('pause-btn').textContent = paused ? '▶ Lanjut' : '⏸ Jeda';
+  },
+});
+
+// Toolbar: build tools.
+document.querySelectorAll('[data-tool]').forEach((b) => {
+  b.addEventListener('click', () => input.setTool(b.dataset.tool));
+});
+
+// Test buttons.
+function doQuake() {
+  world.startQuake();
+  sndQuake();
+}
+function doBlast() {
+  world.blast(input.mouse.x, input.mouse.y);
+  sndBoom();
+}
+function doWrecking() {
+  world.spawnWrecking();
+}
+el('quake-btn').addEventListener('click', doQuake);
+el('blast-btn').addEventListener('click', doBlast);
+el('wreck-btn').addEventListener('click', doWrecking);
+el('clear-btn').addEventListener('click', () => {
+  world.clear();
+  starterScene();
+  refreshHud();
+});
+el('pause-btn').addEventListener('click', () => {
+  paused = !paused;
+  el('pause-btn').textContent = paused ? '▶ Lanjut' : '⏸ Jeda';
+});
+el('mute-btn').addEventListener('click', () => {
+  setMuted(!isMuted());
+  el('mute-btn').textContent = isMuted() ? '🔇 Suara mati' : '🔊 Suara';
+});
+
+// ---- game loop -------------------------------------------------------------
+
+let lastBroken = 0;
+let lastGoals = { bridge: false, tower: false, breaker: false };
+let last = performance.now();
+let acc = 0;
+const STEP = 1000 / 60;
+
+function frame(now) {
   requestAnimationFrame(frame);
+  if (!paused) {
+    acc += now - last;
+    last = now;
+    let n = 0;
+    while (acc >= STEP && n < 3) {
+      world.step();
+      acc -= STEP;
+      n++;
+    }
+    if (n === 3) acc = 0;
+    // Sounds on what just happened.
+    if (world.brokenCount > lastBroken) sndBreak();
+    lastBroken = world.brokenCount;
+    for (const g of ['bridge', 'tower', 'breaker']) {
+      if (world.goals[g] && !lastGoals[g]) {
+        sndGoal();
+        showToast(
+          g === 'bridge'
+            ? '🎉 Gerobak sampai seberang! +100'
+            : g === 'tower'
+              ? '🎉 Menara bertahan saat gempa! +50'
+              : '🎉 10 sambungan putus! +25',
+        );
+      }
+      lastGoals[g] = world.goals[g];
+    }
+  } else {
+    last = now;
+  }
+  drawWorld(ctx, world, input.preview);
+  refreshHud();
 }
 
-if (shot) runShot(shot);
-else runGame();
+// ---- shot mode (for screenshots) -------------------------------------------
+// ?shot=collapse|bridge|wrecking|explosion builds the scene, runs it a fixed
+// number of steps, freezes it, and flags window.__shotReady.
+
+const params = new URLSearchParams(location.search);
+const shotName = params.get('shot');
+window.__runtuh = { world, input };
+
+if (shotName) {
+  // Full-bleed canvas for the screenshot: hide the page chrome so the
+  // 1280x720 world fills the frame (otherwise the ground and the game
+  // sit below the fold and the shot is only sky).
+  document.body.classList.add('shot');
+  const spec = buildShot(world, shotName);
+  let i = 0;
+  const fireAt = (step) => {
+    for (const a of spec.at ?? []) if (a.step === step) a.do(world);
+  };
+  if (spec.until) {
+    let guard = spec.maxSteps ?? 1500;
+    while (!spec.until(world) && guard-- > 0) {
+      fireAt(i);
+      world.step();
+      i++;
+    }
+  } else {
+    for (let k = 0; k < (spec.steps ?? 60); k++) {
+      fireAt(i);
+      world.step();
+      i++;
+    }
+  }
+  paused = true;
+  lastBroken = world.brokenCount;
+  lastGoals = { ...world.goals };
+  drawWorld(ctx, world, null);
+  refreshHud();
+  window.__shotReady = true;
+} else {
+  starterScene();
+}
+
+requestAnimationFrame(frame);
